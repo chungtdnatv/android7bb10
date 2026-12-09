@@ -39,6 +39,9 @@ runtime/art-qnx/dex2oat
 apps/q20prober/build/
 apps/q20facade/build/
 apps/calculator/build/
+apps/passport-runtime-host/build/
+apps/passport-art-loader-probe/build/
+apps/passport-art-vm-probe/build/
 runtime/qnx-shims/screen-probe
 runtime/qnx-shims/qconnDoor.bin
 frameworks/native/

@@ -1,0 +1,16 @@
+diff --git a/libcore/ojluni/src/main/native/UnixFileSystem_md.c b/libcore/ojluni/src/main/native/UnixFileSystem_md.c
+--- a/libcore/ojluni/src/main/native/UnixFileSystem_md.c
++++ b/libcore/ojluni/src/main/native/UnixFileSystem_md.c
+@@ -315,7 +315,12 @@ Java_java_io_UnixFileSystem_list0(JNIEnv *env, jobject this,
+     if (rv == NULL) goto error;
+ 
+     /* Scan the directory */
++#ifdef __QNXNTO__
++    while ((result = readdir64(dir)) != NULL) {
++        ptr = result;
++#else
+     while ((readdir64_r(dir, ptr, &result) == 0)  && (result != NULL)) {
++#endif
+         jstring name;
+         if (!strcmp(ptr->d_name, ".") || !strcmp(ptr->d_name, ".."))
+             continue;

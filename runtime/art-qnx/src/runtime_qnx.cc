@@ -133,7 +133,7 @@ void Runtime::InitPlatformSignalHandlers() {
 
 // monitor_linux.cc no-op equivalent (futex-based contention logging off).
 void Monitor::LogContentionEvent(Thread* self, uint32_t wait_ms, uint32_t sample_percent,
-                                 const char* owners_filename, uint32_t owners_line_number) {
+                                 const char* owners_filename, int32_t owners_line_number) {
   (void)self;
   (void)wait_ms;
   (void)sample_percent;

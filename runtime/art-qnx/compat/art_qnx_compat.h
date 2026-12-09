@@ -200,9 +200,11 @@ struct ip_mreqn {
 #define __QNX_U_INT32_T
 typedef unsigned int u_int32_t;
 #endif
-/* ELF OSABI constant QNX elf.h lacks */
+/* ELF OSABI constant QNX elf.h lacks; ART 7 defines its own enum. */
+#if !defined(ART_QNX_ANDROID_7)
 #ifndef ELFOSABI_LINUX
 #define ELFOSABI_LINUX 3
+#endif
 #endif
 
 /* QNX has no ucred (peer credentials) */
@@ -235,7 +237,7 @@ struct ucred {
 typedef void (*qnx_sighandler_t)(int);
 #define sighandler_t qnx_sighandler_t
 
-#ifdef __QNXNTO__
+#if defined(__QNXNTO__) && !defined(ART_QNX_ANDROID_7) && !defined(ART_QNX_COMPILING_SIGCHAIN)
 #include "qnx_sigcontext.h"
 #endif
 
@@ -246,15 +248,15 @@ typedef void (*qnx_sighandler_t)(int);
 #define ElfW(type) Elf32_##type
 #endif
 
-/* EM_* machine constants QNX elf.h lacks (its EM_ARM/EM_386/EM_MIPS are
- * enums, do not redefine those) */
+/* The Android 6 baseline needs these when parsing QNX elf.h. Android 7's
+ * runtime/elf.h defines its own enum constants and does not need them. */
+#if !defined(ART_QNX_ANDROID_7)
 #ifndef EM_X86_64
 #define EM_X86_64 62
 #endif
 #ifndef EM_AARCH64
 #define EM_AARCH64 183
 #endif
-/* MIPS elf flags QNX elf.h lacks */
 #ifndef EF_MIPS_ARCH
 #define EF_MIPS_ARCH 0xf0000000
 #endif
@@ -269,6 +271,7 @@ typedef void (*qnx_sighandler_t)(int);
 #endif
 #ifndef EF_MIPS_ARCH_64R6
 #define EF_MIPS_ARCH_64R6 0xc0000000
+#endif
 #endif
 
 /* QNX signal semantics differences */

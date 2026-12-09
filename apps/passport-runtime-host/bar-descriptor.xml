@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>dev.passport.androidruntime.host</id>
+    <name>Android Runtime Host</name>
+    <author>Passport Android Runtime</author>
+    <versionNumber>0.1.0</versionNumber>
+    <buildId>3</buildId>
+    <description>Native BB10 QNX ABI smoke test for the Android runtime port</description>
+
+    <configuration id="release" name="Device-Release">
+        <entryPointType>Qnx/Elf</entryPointType>
+        <platformArchitecture>armle-v7</platformArchitecture>
+        <asset entryPointId="AndroidRuntimeHost" path="build/native/armv7/AndroidRuntimeHost" entry="true" type="Qnx/Elf">AndroidRuntimeHost</asset>
+    </configuration>
+
+    <icon><image>icon.png</image></icon>
+    <asset path="icon.png">icon.png</asset>
+
+    <entryPoint id="AndroidRuntimeHost">
+        <name>Android Runtime Host</name>
+        <entryPointType>Qnx/Elf</entryPointType>
+    </entryPoint>
+
+    <permission system="true">run_native</permission>
+</qnx>

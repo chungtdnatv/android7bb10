@@ -53,6 +53,18 @@ extern "C" int __android_log_vprint(int prio, const char* tag, const char* fmt, 
   return 0;
 }
 
+extern "C" void __android_log_assert(const char* cond, const char* tag,
+                                       const char* fmt, ...) {
+  char buf[512];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  fprintf(stderr, "FATAL ASSERT [%s] %s: %s\n", cond ? cond : "-",
+          tag ? tag : "-", buf);
+  abort();
+}
+
 extern "C" int __android_log_is_loggable(int prio, const char* tag,
                                          int default_prio) {
   (void)tag;

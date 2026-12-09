@@ -250,9 +250,17 @@ public final class Launcher {
 
     // ---- activity: our ActivityThread stand in ----
 
-    // Calibration knobs: the Q20 screen (720x720) and its density bucket. The
-    // density comes from ro.sf.lcd_density through Resources.getSystem().
-    static final int SCREEN_PX = 720;
+    // Device profile is supplied by build.prop. Q20 remains 720x720; Passport
+    // can use its own measured panel size without forking the facade logic.
+    static int screenWidth() throws Exception {
+        return (Integer) call(Class.forName("android.os.SystemProperties"), "getInt",
+                "facade.screen.width", 720);
+    }
+
+    static int screenHeight() throws Exception {
+        return (Integer) call(Class.forName("android.os.SystemProperties"), "getInt",
+                "facade.screen.height", 720);
+    }
 
     static void activity(String apk, String cls) throws Exception {
         Looper.prepareMainLooper();  // ActivityThread.mH and Activity.mHandler need it
@@ -324,7 +332,7 @@ public final class Launcher {
         layoutPass();
         dump(decor, "", 0, 0);
         check("decor " + decor.getWidth() + "x" + decor.getHeight(),
-                decor.getWidth() == SCREEN_PX && decor.getHeight() == SCREEN_PX);
+                decor.getWidth() == screenWidth() && decor.getHeight() == screenHeight());
         if (id(act, "counter_text") == 0) return;  // the rest is the Prober's own tree
         TextView counter = (TextView) act.findViewById(id(act, "counter_text"));
         View bump = act.findViewById(id(act, "bump_button"));
@@ -366,10 +374,12 @@ public final class Launcher {
         call(decor, "dispatchAttachedToWindow", ai, View.VISIBLE);
     }
 
-    static void layoutPass() {
-        int spec = View.MeasureSpec.makeMeasureSpec(SCREEN_PX, View.MeasureSpec.EXACTLY);
-        sDecor.measure(spec, spec);
-        sDecor.layout(0, 0, SCREEN_PX, SCREEN_PX);
+    static void layoutPass() throws Exception {
+        int width = screenWidth(), height = screenHeight();
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY);
+        int heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY);
+        sDecor.measure(widthSpec, heightSpec);
+        sDecor.layout(0, 0, width, height);
     }
 
     // A7: the laid out tree's first pixels. Surface is the window handle the
@@ -589,12 +599,14 @@ public final class Launcher {
         c.locale = Locale.getDefault();
         c.setLayoutDirection(c.locale);
         c.densityDpi = dpi;
-        c.screenWidthDp = c.screenHeightDp = c.smallestScreenWidthDp = SCREEN_PX * 160 / dpi;
+        c.screenWidthDp = screenWidth() * 160 / dpi;
+        c.screenHeightDp = screenHeight() * 160 / dpi;
+        c.smallestScreenWidthDp = Math.min(c.screenWidthDp, c.screenHeightDp);
         // Square: WindowManager says portrait (w <= h). Calibration knob
         // q20.facade.orientation (device/build.prop): phone portrait layouts
         // assume ~640 dp of height, and their landscape ones fit 360x360 dp.
         Object orientation = call(Class.forName("android.os.SystemProperties"), "get",
-                "q20.facade.orientation", "portrait");
+                "facade.orientation", "portrait");
         c.orientation = "landscape".equals(orientation)
                 ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         c.screenLayout = Configuration.SCREENLAYOUT_SIZE_NORMAL | Configuration.SCREENLAYOUT_LONG_NO
@@ -713,15 +725,19 @@ public final class Launcher {
 
     static Object displayInfo(int dpi) throws Exception {
         Object di = make("android.view.DisplayInfo");
-        for (String f : new String[] { "appWidth", "appHeight", "smallestNominalAppWidth",
-                "smallestNominalAppHeight", "largestNominalAppWidth", "largestNominalAppHeight",
-                "logicalWidth", "logicalHeight" }) {
-            set(di, f, SCREEN_PX);
+        int width = screenWidth(), height = screenHeight();
+        for (String f : new String[] { "appWidth", "smallestNominalAppWidth",
+                "largestNominalAppWidth", "logicalWidth" }) {
+            set(di, f, width);
+        }
+        for (String f : new String[] { "appHeight", "smallestNominalAppHeight",
+                "largestNominalAppHeight", "logicalHeight" }) {
+            set(di, f, height);
         }
         Class<?> mode = Class.forName("android.view.Display$Mode");
         Object modes = Array.newInstance(mode, 1);
         Array.set(modes, 0, mode.getConstructor(int.class, int.class, int.class, float.class)
-                .newInstance(1, SCREEN_PX, SCREEN_PX, 60f));
+                .newInstance(1, width, height, 60f));
         set(di, "supportedModes", modes);
         set(di, "modeId", 1);
         set(di, "defaultModeId", 1);

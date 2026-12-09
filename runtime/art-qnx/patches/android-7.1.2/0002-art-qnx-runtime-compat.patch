@@ -1,0 +1,371 @@
+From: Passport Android Runtime
+Subject: [ART][QNX] Add Android 7 runtime compatibility for QNX
+
+QNX 6.5 differs from Linux in signal contexts, pthread APIs, directory entry
+types, mount namespaces, and dlopen-backed OAT loading. Keep these Android
+7 runtime adaptations guarded by __QNXNTO__ and use ART's custom ELF loader.
+
+diff --git a/runtime/arch/arm/instruction_set_features_arm.cc b/runtime/arch/arm/instruction_set_features_arm.cc
+index 51f992b..69cd171 100644
+--- a/runtime/arch/arm/instruction_set_features_arm.cc
++++ b/runtime/arch/arm/instruction_set_features_arm.cc
+@@ -189,10 +189,18 @@ const ArmInstructionSetFeatures* ArmInstructionSetFeatures::FromHwcap() {
+ static void bad_divide_inst_handle(int signo ATTRIBUTE_UNUSED, siginfo_t* si ATTRIBUTE_UNUSED,
+                                    void* data) {
+ #if defined(__arm__)
++#if defined(__QNXNTO__)
++  struct sigcontext sc;
++  qnx_fill_sigcontext(&sc, data);
++  sc.arm_r0 = 0;      // Set R0 to #0 to signal error.
++  sc.arm_pc += 4;     // Skip offending instruction.
++  qnx_apply_sigcontext(data, &sc);
++#else
+   struct ucontext *uc = (struct ucontext *)data;
+   struct sigcontext *sc = &uc->uc_mcontext;
+   sc->arm_r0 = 0;     // Set R0 to #0 to signal error.
+   sc->arm_pc += 4;    // Skip offending instruction.
++#endif
+ #else
+   UNUSED(data);
+ #endif
+diff --git a/runtime/fault_handler.cc b/runtime/fault_handler.cc
+index 9f073a6..fd9e738 100644
+--- a/runtime/fault_handler.cc
++++ b/runtime/fault_handler.cc
+@@ -99,7 +99,7 @@ static void SetUpArtAction(struct sigaction* action) {
+   action->sa_sigaction = art_fault_handler;
+   sigemptyset(&action->sa_mask);
+   action->sa_flags = SA_SIGINFO | SA_ONSTACK;
+-#if !defined(__APPLE__) && !defined(__mips__)
++#if !defined(__APPLE__) && !defined(__mips__) && !defined(__QNXNTO__)
+   action->sa_restorer = nullptr;
+ #endif
+ }
+@@ -192,7 +192,7 @@ bool FaultManager::HandleFaultByOtherHandlers(int sig, siginfo_t* info, void* co
+   }
+ 
+   action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+-#if !defined(__APPLE__) && !defined(__mips__)
++#if !defined(__APPLE__) && !defined(__mips__) && !defined(__QNXNTO__)
+   action.sa_restorer = nullptr;
+ #endif
+ 
+diff --git a/runtime/gc/space/image_space_fs.h b/runtime/gc/space/image_space_fs.h
+index fc9a3cf..d4cb616 100644
+--- a/runtime/gc/space/image_space_fs.h
++++ b/runtime/gc/space/image_space_fs.h
+@@ -57,8 +57,24 @@ static void DeleteDirectoryContents(const std::string& dir, bool recurse) {
+     }
+     // We only want to delete regular files and symbolic links.
+     std::string file = StringPrintf("%s/%s", dir.c_str(), name);
+-    if (de->d_type != DT_REG && de->d_type != DT_LNK) {
+-      if (de->d_type == DT_DIR) {
++#if defined(__QNXNTO__)
++    struct stat st;
++    if (lstat(file.c_str(), &st) != 0) {
++      PLOG(WARNING) << "Unable to stat " << file;
++      continue;
++    }
++    const bool is_regular = S_ISREG(st.st_mode);
++    const bool is_link = S_ISLNK(st.st_mode);
++    const bool is_directory = S_ISDIR(st.st_mode);
++    const mode_t file_type = st.st_mode & S_IFMT;
++#else
++    const bool is_regular = de->d_type == DT_REG;
++    const bool is_link = de->d_type == DT_LNK;
++    const bool is_directory = de->d_type == DT_DIR;
++    const mode_t file_type = de->d_type;
++#endif
++    if (!is_regular && !is_link) {
++      if (is_directory) {
+         if (recurse) {
+           DeleteDirectoryContents(file, recurse);
+           // Try to rmdir the directory.
+@@ -67,7 +83,7 @@ static void DeleteDirectoryContents(const std::string& dir, bool recurse) {
+           }
+         }
+       } else {
+-        LOG(WARNING) << "Unexpected file type of " << std::hex << de->d_type << " encountered.";
++        LOG(WARNING) << "Unexpected file type of " << std::hex << file_type << " encountered.";
+       }
+     } else {
+       // Try to unlink the file.
+diff --git a/runtime/monitor.h b/runtime/monitor.h
+index 1d829e1..c7fe121 100644
+--- a/runtime/monitor.h
++++ b/runtime/monitor.h
+@@ -260,15 +260,25 @@ class Monitor {
+   uint32_t GetOwnerThreadId() REQUIRES(!monitor_lock_);
+ 
+   // Support for systrace output of monitor operations.
++#if defined(__QNXNTO__)
++  static void AtraceMonitorLock(Thread* self,
++                                mirror::Object* obj,
++                                bool is_wait)
++#else
+   ALWAYS_INLINE static void AtraceMonitorLock(Thread* self,
+                                               mirror::Object* obj,
+                                               bool is_wait)
++#endif
+       SHARED_REQUIRES(Locks::mutator_lock_);
+   static void AtraceMonitorLockImpl(Thread* self,
+                                     mirror::Object* obj,
+                                     bool is_wait)
+       SHARED_REQUIRES(Locks::mutator_lock_);
++#if defined(__QNXNTO__)
++  static void AtraceMonitorUnlock();
++#else
+   ALWAYS_INLINE static void AtraceMonitorUnlock();
++#endif
+ 
+   static uint32_t lock_profiling_threshold_;
+ 
+diff --git a/runtime/native_bridge_art_interface.cc b/runtime/native_bridge_art_interface.cc
+index 61a1085..4877b9c 100644
+--- a/runtime/native_bridge_art_interface.cc
++++ b/runtime/native_bridge_art_interface.cc
+@@ -97,13 +97,15 @@ bool LoadNativeBridge(std::string& native_bridge_library_filename) {
+ 
+ void PreInitializeNativeBridge(std::string dir) {
+   VLOG(startup) << "Runtime::Pre-initialize native bridge";
+-#ifndef __APPLE__  // Mac OS does not support CLONE_NEWNS.
++#if !defined(__APPLE__) && !defined(__QNXNTO__)
+   if (unshare(CLONE_NEWNS) == -1) {
+     LOG(WARNING) << "Could not create mount namespace.";
+   }
+-  android::PreInitializeNativeBridge(dir.c_str(), GetInstructionSetString(kRuntimeISA));
+-#else
++#endif
++#if defined(__APPLE__)
+   UNUSED(dir);
++#else
++  android::PreInitializeNativeBridge(dir.c_str(), GetInstructionSetString(kRuntimeISA));
+ #endif
+ }
+ 
+diff --git a/runtime/oat_file.cc b/runtime/oat_file.cc
+index e78a097..84c3920 100644
+--- a/runtime/oat_file.cc
++++ b/runtime/oat_file.cc
+@@ -22,7 +22,7 @@
+ #include <unistd.h>
+ 
+ #include <cstdlib>
+-#ifndef __APPLE__
++#if !defined(__APPLE__) && !defined(__QNXNTO__)
+ #include <link.h>  // for dl_iterate_phdr.
+ #endif
+ #include <sstream>
+@@ -54,7 +54,12 @@
+ namespace art {
+ 
+ // Whether OatFile::Open will try dlopen. Fallback is our own ELF loader.
++#if defined(__QNXNTO__)
++// QNX 6.5 dlopen cannot provide ART's fixed-address/force-load semantics.
++static constexpr bool kUseDlopen = false;
++#else
+ static constexpr bool kUseDlopen = true;
++#endif
+ 
+ // Whether OatFile::Open will try dlopen on the host. On the host we're not linking against
+ // bionic, so cannot take advantage of the support for changed semantics (loading the same soname
+@@ -565,7 +570,10 @@ class DlOpenOatFile FINAL : public OatFileBase {
+ std::unordered_set<void*> DlOpenOatFile::host_dlopen_handles_;
+ 
+ void DlOpenOatFile::PreLoad() {
+-#ifdef __APPLE__
++#if defined(__QNXNTO__)
++  // QNX uses the custom ELF loader, not dl_iterate_phdr/dlopen.
++  shared_objects_before_ = 0;
++#elif defined(__APPLE__)
+   UNUSED(shared_objects_before_);
+   LOG(FATAL) << "Should not reach here.";
+   UNREACHABLE();
+@@ -633,7 +641,11 @@ bool DlOpenOatFile::Load(const std::string& elf_filename,
+ bool DlOpenOatFile::Dlopen(const std::string& elf_filename,
+                            uint8_t* oat_file_begin,
+                            std::string* error_msg) {
+-#ifdef __APPLE__
++#if defined(__QNXNTO__)
++  UNUSED(elf_filename, oat_file_begin);
++  *error_msg = "dlopen-backed OAT loading is unsupported on QNX.";
++  return false;
++#elif defined(__APPLE__)
+   // The dl_iterate_phdr syscall is missing.  There is similar API on OSX,
+   // but let's fallback to the custom loading code for the time being.
+   UNUSED(elf_filename, oat_file_begin);
+@@ -660,7 +672,9 @@ bool DlOpenOatFile::Dlopen(const std::string& elf_filename,
+     dlopen_handle_ = android_dlopen_ext(absolute_path.get(), RTLD_NOW, &extinfo);
+ #else
+     UNUSED(oat_file_begin);
++#if !defined(__QNXNTO__)
+     static_assert(!kIsTargetBuild, "host_dlopen_handles_ will leak handles");
++#endif
+     MutexLock mu(Thread::Current(), *Locks::host_dlopen_handles_lock_);
+     dlopen_handle_ = dlopen(absolute_path.get(), RTLD_NOW);
+     if (dlopen_handle_ != nullptr) {
+@@ -682,7 +696,9 @@ bool DlOpenOatFile::Dlopen(const std::string& elf_filename,
+ }
+ 
+ void DlOpenOatFile::PreSetup(const std::string& elf_filename) {
+-#ifdef __APPLE__
++#if defined(__QNXNTO__)
++  UNUSED(elf_filename);
++#elif defined(__APPLE__)
+   UNUSED(elf_filename);
+   LOG(FATAL) << "Should not reach here.";
+   UNREACHABLE();
+diff --git a/runtime/oat_file_manager.cc b/runtime/oat_file_manager.cc
+index 4abf230..d9fbc9b 100644
+--- a/runtime/oat_file_manager.cc
++++ b/runtime/oat_file_manager.cc
+@@ -400,7 +400,7 @@ static bool AreSharedLibrariesOk(const std::string shared_libraries,
+       std::string dex_filename(dex_file->GetLocation());
+       uint32_t dex_checksum = dex_file->GetLocationChecksum();
+       if (dex_filename != shared_libraries_split[index] ||
+-          dex_checksum != std::stoul(shared_libraries_split[index + 1])) {
++          dex_checksum != strtoul(shared_libraries_split[index + 1].c_str(), nullptr, 10)) {
+         break;
+       }
+       temp.pop();
+diff --git a/runtime/thread_pool.cc b/runtime/thread_pool.cc
+index c03fb2e..c24cafb 100644
+--- a/runtime/thread_pool.cc
++++ b/runtime/thread_pool.cc
+@@ -59,9 +59,9 @@ ThreadPoolWorker::~ThreadPoolWorker() {
+ }
+ 
+ void ThreadPoolWorker::SetPthreadPriority(int priority) {
+-  CHECK_GE(priority, PRIO_MIN);
+-  CHECK_LE(priority, PRIO_MAX);
+ #if defined(__ANDROID__)
++  CHECK_GE(priority, -20);
++  CHECK_LE(priority, 19);
+   int result = setpriority(PRIO_PROCESS, pthread_gettid_np(pthread_), priority);
+   if (result != 0) {
+     PLOG(ERROR) << "Failed to setpriority to :" << priority;
+diff --git a/runtime/utils.cc b/runtime/utils.cc
+index 0eb3a4d..bb38404 100644
+--- a/runtime/utils.cc
++++ b/runtime/utils.cc
+@@ -18,6 +18,9 @@
+ 
+ #include <inttypes.h>
+ #include <pthread.h>
++#ifdef __QNXNTO__
++#include <process.h>
++#endif
+ #include <sys/stat.h>
+ #include <sys/syscall.h>
+ #include <sys/types.h>
+@@ -67,6 +70,8 @@ pid_t GetTid() {
+   return owner;
+ #elif defined(__BIONIC__)
+   return gettid();
++#elif defined(__QNXNTO__)
++  return ::gettid();
+ #else
+   return syscall(__NR_gettid);
+ #endif
+@@ -101,12 +106,36 @@ void GetThreadStack(pthread_t thread, void** stack_base, size_t* stack_size, siz
+   CHECK_PTHREAD_CALL(pthread_attr_init, (&attributes), __FUNCTION__);
+   CHECK_PTHREAD_CALL(pthread_attr_getguardsize, (&attributes, guard_size), __FUNCTION__);
+   CHECK_PTHREAD_CALL(pthread_attr_destroy, (&attributes), __FUNCTION__);
++#elif defined(__QNXNTO__)
++  // QNX 8 exposes per-page mappings through /proc/self/mappings (not the
++  // Linux /proc/self/maps format). ART asks for the current thread only; find
++  // the contiguous {stack} page run containing a local variable.
++  UNUSED(thread);
++  FILE* mappings = fopen("/proc/self/mappings", "r");
++  CHECK(mappings != nullptr) << "Unable to open /proc/self/mappings";
++  char line[512];
++  const uintptr_t here = reinterpret_cast<uintptr_t>(&mappings);
++  uintptr_t run_start = 0;
++  uintptr_t run_end = 0;
++  bool found = false;
++  while (fgets(line, sizeof(line), mappings) != nullptr) {
++    unsigned long page = 0;
++    const bool is_stack = strstr(line, "{stack}") != nullptr &&
++        sscanf(line, "0x%lx", &page) == 1;
++    if (is_stack) {
++      if (run_start == 0 || page != run_end) {
++        run_start = static_cast<uintptr_t>(page);
++      }
++      run_end = static_cast<uintptr_t>(page) + kPageSize;
++      if (run_start <= here && here < run_end) {
++        *stack_base = reinterpret_cast<void*>(run_start);
++        *stack_size = static_cast<size_t>(run_end - run_start);
++        *guard_size = 0;
++        found = true;
++      }
++    } else {
++      run_start = 0;
++      run_end = 0;
++    }
++  }
++  fclose(mappings);
++  CHECK(found) << "Unable to locate current thread stack in /proc/self/mappings";
+ #else
+   pthread_attr_t attributes;
+   CHECK_PTHREAD_CALL(pthread_getattr_np, (thread, &attributes), __FUNCTION__);
+   CHECK_PTHREAD_CALL(pthread_attr_getstack, (&attributes, stack_base, stack_size), __FUNCTION__);
+   CHECK_PTHREAD_CALL(pthread_attr_getguardsize, (&attributes, guard_size), __FUNCTION__);
+   CHECK_PTHREAD_CALL(pthread_attr_destroy, (&attributes), __FUNCTION__);
++#endif
+ 
+ #if defined(__GLIBC__)
+   // If we're the main thread, check whether we were run with an unlimited stack. In that case,
+@@ -131,8 +160,6 @@ void GetThreadStack(pthread_t thread, void** stack_base, size_t* stack_size, siz
+     }
+   }
+ #endif
+-
+-#endif
+ }
+ 
+ bool ReadFileToString(const std::string& file_name, std::string* result) {
+@@ -979,6 +1006,12 @@ void SetThreadName(const char* thread_name) {
+   if (errno != 0) {
+     PLOG(WARNING) << "Unable to set the name of current thread to '" << buf << "'";
+   }
++#elif defined(__QNXNTO__)
++  int rc = pthread_setname_np(pthread_self(), thread_name);
++  if (rc != 0) {
++    errno = rc;
++    PLOG(WARNING) << "Unable to set the name of current thread to '" << thread_name << "'";
++  }
+ #else  // __APPLE__
+   pthread_setname_np(thread_name);
+ #endif
+
+diff --git a/sigchainlib/sigchain.cc b/sigchainlib/sigchain.cc
+index b76555b..1b8ec97 100644
+--- a/sigchainlib/sigchain.cc
++++ b/sigchainlib/sigchain.cc
+@@ -31,6 +31,12 @@
+ #if defined(__APPLE__)
+ #define _NSIG NSIG
+ #define sighandler_t sig_t
++#elif defined(__QNXNTO__)
++#ifdef _NSIG
++#undef _NSIG
++#endif
++#define _NSIG 64
++typedef void (*sighandler_t)(int);
+ #endif
+ 
+ namespace art {
+@@ -348,8 +354,11 @@ extern "C" void SetSpecialSignalHandlerFn(int signal, SpecialSignalHandlerFn fn)
+     struct sigaction act, old_act;
+     act.sa_sigaction = sigchainlib_managed_handler_sigaction;
+     sigemptyset(&act.sa_mask);
+-    act.sa_flags = SA_SIGINFO | SA_ONSTACK;
+-#if !defined(__APPLE__) && !defined(__mips__)
++    act.sa_flags = SA_SIGINFO;
++#if !defined(__QNXNTO__)
++    act.sa_flags |= SA_ONSTACK;
++#endif
++#if !defined(__APPLE__) && !defined(__mips__) && !defined(__QNXNTO__)
+     act.sa_restorer = nullptr;
+ #endif
+     if (sigaction(signal, &act, &old_act) != -1) {

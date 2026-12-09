@@ -1,0 +1,27 @@
+# Passport profile for the shared ART-on-QNX bring-up.
+# Panel values are provisional until read from QNX Screen on the target handset.
+ro.build.version.sdk=23
+ro.build.version.all_codenames=REL
+ro.build.version.codename=REL
+ro.build.version.release=6.0.1
+ro.product.cpu.abilist32=armeabi-v7a,armeabi
+ro.product.cpu.abilist=armeabi-v7a,armeabi
+ro.product.cpu.abi=armeabi-v7a
+ro.product.manufacturer=BlackBerry
+ro.product.brand=BlackBerry
+ro.product.model=Passport
+ro.product.name=passport
+ro.product.device=passport
+ro.product.board=msm8974
+ro.build.type=userdebug
+ro.debuggable=1
+# Passport is a square 1440x1440 panel; confirm actual Screen dimensions and
+# effective density on-device before treating this as a calibrated profile.
+facade.screen.width=1440
+facade.screen.height=1440
+ro.sf.lcd_density=453
+# Keep the square-screen layout workaround from the Classic pending validation.
+facade.orientation=landscape
+debug.choreographer.vsync=false
+persist.sys.ui.hw=false
+ro.config.low_ram=false

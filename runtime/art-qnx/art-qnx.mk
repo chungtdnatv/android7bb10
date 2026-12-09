@@ -1,4 +1,6 @@
 # ART 6.0.1 for QNX armle-v7 build scaffold.
+# Android 7.1.2 experiments stay isolated in patches/android-7.1.2/ and are
+# deliberately not consumed by this Android 6 baseline build.
 #
 # Iterative port: compiles the AOSP ART runtime sources with the QNX cross
 # toolchain, QNX libc, and AOSP headers. Each translation unit is expected
@@ -399,6 +401,9 @@ build/%.o: $(ART_ROOT)/%.S
 # the boot classpath, so ART cannot take that name.
 STAGE_DIR ?= build/stage
 DEPLOY    ?= $(abspath ../art6-deploy)
+# Keep Q20 as the default; select a measured device profile explicitly, e.g.
+# DEVICE_PROFILE=device/passport/build.prop STAGE_DIR=build/stage-passport.
+DEVICE_PROFILE ?= $(abspath device/build.prop)
 
 # The two apps are built on the host (macOS java): run apps/q20prober/build.sh
 # and apps/q20facade/build.sh before staging.
@@ -417,7 +422,7 @@ stage: dalvikvm dex2oat libart.so libjavacore.so
 	cp $(abspath ../../frameworks/base/preloaded-classes) $(STAGE_DIR)/
 	cp device/run_core.sh $(STAGE_DIR)/
 	@mkdir -p $(STAGE_DIR)/system/framework $(STAGE_DIR)/system/fonts
-	cp device/build.prop $(STAGE_DIR)/system/
+	cp $(DEVICE_PROFILE) $(STAGE_DIR)/system/build.prop
 	cp $(DEPLOY)/system/framework/framework-res.apk $(STAGE_DIR)/system/framework/
 	cp ../../q20-runtime/sys.android/native/system/fonts/Roboto-Regular.ttf $(STAGE_DIR)/system/fonts/
 	cp ../../apps/q20prober/build/q20prober.apk ../../apps/q20facade/build/q20facade.jar $(STAGE_DIR)/

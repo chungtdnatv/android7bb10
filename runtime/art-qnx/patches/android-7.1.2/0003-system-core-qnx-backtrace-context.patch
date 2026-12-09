@@ -1,0 +1,19 @@
+From: Passport Android Runtime
+Subject: [system/core][QNX] Do not redeclare ucontext_t
+
+QNX signal.h provides its concrete ucontext_t; retain the opaque Linux
+backtrace declaration only for non-QNX targets.
+
+diff --git a/include/backtrace/Backtrace.h b/include/backtrace/Backtrace.h
+index c896ab8..62712c9 100644
+--- a/include/backtrace/Backtrace.h
++++ b/include/backtrace/Backtrace.h
+@@ -65,7 +65,7 @@ struct backtrace_frame_data_t {
+ #if defined(__APPLE__)
+ struct __darwin_ucontext;
+ typedef __darwin_ucontext ucontext_t;
+-#else
++#elif !defined(__QNXNTO__)
+ struct ucontext;
+ typedef ucontext ucontext_t;
+ #endif

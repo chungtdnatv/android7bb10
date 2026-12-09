@@ -1,0 +1,16 @@
+From: Passport Android Runtime
+Subject: [ART][QNX] Use pthread locks and condition variables on QNX
+
+Android 7 ART assumes that every non-Apple target has Linux futex syscalls.
+QNX does not provide that Linux futex ABI. ART already has a pthread mutex,
+reader-writer lock, and condition-variable implementation for non-futex targets;
+select it for QNX without pretending the target is Apple.
+
+This patch is Android 7.1.2-specific and intentionally kept separate from the
+Android 6 baseline patch queue.
+
+--- a/art/runtime/base/mutex.h
++++ b/art/runtime/base/mutex.h
+@@ -31 +31 @@
+-#if defined(__APPLE__)
++#if defined(__APPLE__) || defined(__QNXNTO__)

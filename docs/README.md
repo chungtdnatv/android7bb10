@@ -35,8 +35,9 @@ Three layers:
 
 ## Devices
 
-See [../devices/](../devices/) - Classic (rooted, persistent, A7 done) and
-P'9983 (flashed with the Q10 OS, recovery in progress).
+See [../devices/](../devices/) - Classic (rooted, persistent, A8/A9 done),
+P'9983 (rooted; device recovery notes), and Passport (separate Android 6 port
+research track; not yet validated on hardware).
 
 > The upstream stanw47 reference repo (Blackberry-Research) was dropped from
 > the tree on 2026-11-01: our derived tooling moved into `tools/`, our two

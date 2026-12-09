@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>dev.passport.artvmprobe</id>
+    <name>Passport ART VM Probe</name>
+    <author>Passport Android Runtime</author>
+    <versionNumber>0.2.0</versionNumber>
+    <buildId>2</buildId>
+    <description>Controlled Android 7 ART JNI VM initialization probe for Passport</description>
+
+    <configuration id="release" name="Device-Release">
+        <entryPointType>Qnx/Elf</entryPointType>
+        <platformArchitecture>armle-v7</platformArchitecture>
+        <asset entryPointId="ArtVmProbe" path="build/native/armv7/ArtVmProbe" entry="true" type="Qnx/Elf">ArtVmProbe</asset>
+        <asset path="build/native/lib">lib</asset>
+        <asset path="build/native/boot">boot</asset>
+        <asset path="build/native/system">system</asset>
+    </configuration>
+
+    <icon><image>icon.png</image></icon>
+    <asset path="icon.png">icon.png</asset>
+
+    <entryPoint id="ArtVmProbe">
+        <name>Passport ART VM Probe</name>
+        <entryPointType>Qnx/Elf</entryPointType>
+    </entryPoint>
+
+    <permission system="true">run_native</permission>
+    <permission>access_shared</permission>
+    <env var="LD_LIBRARY_PATH" value="app/native/lib" />
+</qnx>
